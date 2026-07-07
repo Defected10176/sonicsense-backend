@@ -1,0 +1,25 @@
+# Virtual environments
+.venv1/
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Trained model (can be large — remove this line if you want it tracked in git)
+model/
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+
+.venv/
+__pycache__/
+ESC-50-master/
+model/

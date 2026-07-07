@@ -1,0 +1,8 @@
+flask
+flask-cors
+numpy
+scipy
+tensorflow
+librosa
+pandas
+scikit-learn
