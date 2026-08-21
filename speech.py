@@ -3,14 +3,22 @@ speech.py — REAL speech-to-text + LLM summarization layer.
 
   transcribe() -> openai-whisper, running locally (no network calls
                   after the model weights are cached on first run).
-  summarize()  -> Anthropic API (claude-sonnet-4-6), one short call.
+  summarize()  -> Gemini API by default (free tier, no credit card —
+                  google.generativeai gemini-2.5-flash), or Anthropic
+                  if you set LLM_PROVIDER=anthropic and have credits.
 
 Triggered by vad.py detecting human speech (NOT by the CNN classifier —
 ESC-50 has no generic "speech" class, so that's a separate signal).
 
-Setup:
+Setup (Gemini, default — free, no credit card):
+  pip install openai-whisper google-genai
+  export GEMINI_API_KEY=...   # get one at aistudio.google.com/apikey
+
+Setup (Anthropic, optional — pay-as-you-go, ~$5 free trial credit on
+new accounts, no credit card needed for the trial):
   pip install openai-whisper anthropic
-  export ANTHROPIC_API_KEY=sk-ant-...
+  export LLM_PROVIDER=anthropic
+  export ANTHROPIC_API_KEY=sk-ant-...   # console.anthropic.com
 
 First call to transcribe() downloads the Whisper "base" model (~140MB)
 and caches it in ~/.cache/whisper — needs internet once, then works
@@ -21,13 +29,24 @@ lighter for an ESP32-adjacent dev loop, or "small"/"medium" for accuracy.
 import os
 import numpy as np
 import whisper
-from anthropic import Anthropic
 
 WHISPER_MODEL_SIZE = os.environ.get("WHISPER_MODEL_SIZE", "base")
-LLM_MODEL = "claude-sonnet-4-6"
+LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "gemini")  # "gemini" or "anthropic"
+GEMINI_MODEL = "gemini-2.5-flash"
+ANTHROPIC_MODEL = "claude-sonnet-4-6"
 
 _whisper_model = None
+_gemini_client = None
 _anthropic_client = None
+
+SUMMARY_PROMPT = (
+    "You are the speech-understanding layer of SonicSense, a wearable "
+    "for visually impaired users. Summarize the following transcribed "
+    "speech in ONE short, plain sentence — only what the user needs to "
+    "know right now (who's talking, what they want, any warning). "
+    "No preamble, no quotes, just the sentence.\n\n"
+    'Transcript: "{transcript}"'
+)
 
 
 def _get_whisper_model():
@@ -35,6 +54,21 @@ def _get_whisper_model():
     if _whisper_model is None:
         _whisper_model = whisper.load_model(WHISPER_MODEL_SIZE)
     return _whisper_model
+
+
+def _get_gemini_client():
+    global _gemini_client
+    if _gemini_client is None:
+        api_key = os.environ.get("GEMINI_API_KEY")
+        if not api_key:
+            raise RuntimeError(
+                "GEMINI_API_KEY is not set. Get a free key (no credit card) at "
+                "https://aistudio.google.com/apikey and "
+                "`export GEMINI_API_KEY=...` before starting the server."
+            )
+        from google import genai
+        _gemini_client = genai.Client(api_key=api_key)
+    return _gemini_client
 
 
 def _get_anthropic_client():
@@ -47,6 +81,7 @@ def _get_anthropic_client():
                 "https://console.anthropic.com and `export ANTHROPIC_API_KEY=...` "
                 "before starting the server."
             )
+        from anthropic import Anthropic
         _anthropic_client = Anthropic(api_key=api_key)
     return _anthropic_client
 
@@ -73,26 +108,35 @@ def transcribe(signal, fs=16000):
     }
 
 
+def _summarize_gemini(transcript):
+    client = _get_gemini_client()
+    response = client.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=SUMMARY_PROMPT.format(transcript=transcript),
+    )
+    return response.text.strip()
+
+
+def _summarize_anthropic(transcript):
+    client = _get_anthropic_client()
+    message = client.messages.create(
+        model=ANTHROPIC_MODEL,
+        max_tokens=60,
+        messages=[{"role": "user", "content": SUMMARY_PROMPT.format(transcript=transcript)}],
+    )
+    return "".join(
+        block.text for block in message.content if block.type == "text"
+    ).strip()
+
+
 def summarize(transcript):
-    """Real LLM summarization via the Anthropic API."""
+    """Real LLM summarization. Provider picked by LLM_PROVIDER env var."""
     if not transcript:
         return {"summary": "", "mock": False}
 
-    client = _get_anthropic_client()
-    prompt = (
-        "You are the speech-understanding layer of SonicSense, a wearable "
-        "for visually impaired users. Summarize the following transcribed "
-        "speech in ONE short, plain sentence — only what the user needs to "
-        "know right now (who's talking, what they want, any warning). "
-        "No preamble, no quotes, just the sentence.\n\n"
-        f"Transcript: \"{transcript}\""
-    )
-    message = client.messages.create(
-        model=LLM_MODEL,
-        max_tokens=60,
-        messages=[{"role": "user", "content": prompt}],
-    )
-    summary = "".join(
-        block.text for block in message.content if block.type == "text"
-    ).strip()
+    if LLM_PROVIDER == "anthropic":
+        summary = _summarize_anthropic(transcript)
+    else:
+        summary = _summarize_gemini(transcript)
+
     return {"summary": summary, "mock": False}

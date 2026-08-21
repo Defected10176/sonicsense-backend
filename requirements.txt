@@ -5,6 +5,9 @@ scipy
 tensorflow
 librosa
 openai-whisper
+google-genai
+
+# optional — only needed if you set LLM_PROVIDER=anthropic in speech.py
 anthropic
 
 # only needed if you're re-running train_model.py, not for serving app.py

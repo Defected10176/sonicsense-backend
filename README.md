@@ -10,14 +10,14 @@ Flask API that powers the "Analyze" button on the SonicSense demo page.
 | Sound classification | `classifier.py` | **Real** — CNN trained on ESC-50 (`train_model.py`), loaded from `model/`. See accuracy caveats below. |
 | Speech detection | `vad.py` | **Real** — pitch-continuity heuristic (librosa.pyin), independent of the classifier. See "Why speech detection is separate" below. |
 | Speech-to-text | `speech.py` (`transcribe`) | **Real** — openai-whisper, runs locally |
-| Speech summarization | `speech.py` (`summarize`) | **Real** — Anthropic API (claude-sonnet-4-6) |
+| Speech summarization | `speech.py` (`summarize`) | **Real** — Gemini API by default (free, no credit card), or Anthropic if you set `LLM_PROVIDER=anthropic` |
 
 ## Setup
 
 ```bash
 cd sonicsense-backend
 pip install -r requirements.txt --break-system-packages   # or use a venv
-export ANTHROPIC_API_KEY=sk-ant-...   # get one at console.anthropic.com
+export GEMINI_API_KEY=...   # free, no credit card: aistudio.google.com/apikey
 python app.py
 ```
 
@@ -28,10 +28,18 @@ The first request that triggers speech understanding downloads the Whisper
 works offline. If you want something lighter for a faster dev loop, set
 `WHISPER_MODEL_SIZE=tiny` before starting the server.
 
-Without `ANTHROPIC_API_KEY` set, classification and direction still work
+Without `GEMINI_API_KEY` set, classification and direction still work
 fine — the `speech` field in the response comes back as
-`{"error": "ANTHROPIC_API_KEY is not set...", "mock": false}` instead of
+`{"error": "GEMINI_API_KEY is not set...", "mock": false}` instead of
 a transcript/summary, rather than failing the whole request.
+
+**If you'd rather use Anthropic** (better quality, but pay-as-you-go —
+new accounts get ~$5 free trial credit, no card needed, which covers a lot
+of demo runs since each summary call is tiny):
+```bash
+export LLM_PROVIDER=anthropic
+export ANTHROPIC_API_KEY=sk-ant-...   # console.anthropic.com
+```
 
 ## Retraining the classifier
 
