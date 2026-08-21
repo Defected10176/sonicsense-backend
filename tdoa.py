@@ -1,23 +1,7 @@
 """
 tdoa.py — Direction-of-arrival estimation using GCC-PHAT.
 
-This is the REAL layer (not mocked). Given 4 synchronized mono audio
-signals from a square 4-mic array, it estimates the time delay between
-each mic pair using GCC-PHAT (Generalized Cross-Correlation with Phase
-Transform), then converts those delays into an approximate arrival
-angle.
 
-Array geometry assumed (top-down view, mic spacing `d` meters):
-
-        mic0 (front)
-           |
-mic3 ------+------ mic1
-(left)     |      (right)
-        mic2 (back)
-
-This is the same geometry style used in the ESP32-S3 4-mic build.
-Swap SPEED_OF_SOUND / MIC_SPACING_M / SAMPLE_RATE to match your real
-hardware calibration.
 """
 
 import numpy as np
