@@ -40,7 +40,7 @@ import tensorflow as tf
 from sklearn.utils.class_weight import compute_class_weight
 
 # ── Paths: EDIT THESE to match your machine ─────────────────────────────────
-DATASET_DIR = os.environ.get("ESC50_DIR", "./ESC-50")   # <-- or set ESC50_DIR env var
+DATASET_DIR = os.environ.get("ESC50_DIR", "")   # <-- or set ESC50_DIR env var
 AUDIO_DIR = os.path.join(DATASET_DIR, "audio")
 CSV_PATH = os.path.join(DATASET_DIR, "meta", "esc50.csv")
 OUT_DIR = "model"
@@ -87,7 +87,7 @@ def build_dataset():
     X, y, folds = [], [], []
     print(f"Loading {len(df)} clips... (this is the slow part, one-time)")
     for i, row in df.iterrows():
-        path = os.path.join(AUDIO_DIR, row["filename"])
+        path = os.path.join(AUDIO_DIR, row["C:\Users\User\Desktop\front-end\soft\sonicsense-backend\ESC-50-master\audio"])
         if not os.path.exists(path):
             continue
         label = PRIORITY_MAP.get(row["category"], BACKGROUND_LABEL)
