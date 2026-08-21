@@ -29,6 +29,7 @@ from scipy.io import wavfile
 
 from tdoa import estimate_direction
 from classifier import classify
+from vad import is_speech
 from speech import transcribe, summarize
 
 app = Flask(__name__)
@@ -84,15 +85,33 @@ def analyze():
         # 1. Direction finding (real GCC-PHAT)
         direction = estimate_direction(signals, fs=fs)
 
-        # 2. Sound classification (mock TinyML)
+        # 2. Sound classification (real CNN, trained on ESC-50)
         result = classify(signals[0], fs=fs)  # use front mic as the reference channel
 
-        # 3. Speech understanding (mock Whisper + LLM), only if classified as Speech
+        # 3. Speech understanding (real Whisper + Claude), gated on real VAD —
+        # NOT on the classifier label. ESC-50 has no "speech" class, so the
+        # CNN can never say "Speech"; voice activity is a separate signal
+        # that can co-occur with any classified sound (e.g. someone shouting
+        # near a car horn).
         speech = None
-        if result["label"] == "Speech":
-            t = transcribe(signals[0], fs=fs)
-            s = summarize(t["transcript"])
-            speech = {"transcript": t["transcript"], "summary": s["summary"], "mock": True}
+        voice = is_speech(signals[0], fs=fs)
+        if voice["speech"]:
+            try:
+                t = transcribe(signals[0], fs=fs)
+                if t["transcript"]:
+                    s = summarize(t["transcript"])
+                    speech = {
+                        "transcript": t["transcript"],
+                        "summary": s["summary"],
+                        "mock": False,
+                    }
+            except Exception as e:
+                # e.g. ANTHROPIC_API_KEY missing, Whisper model not yet
+                # downloaded/cached, no network — don't fail the whole
+                # request just because the speech step isn't available.
+                # Classification + direction are still good; only the
+                # speech field degrades.
+                speech = {"error": str(e), "mock": False}
 
         return jsonify({
             "classification": result,

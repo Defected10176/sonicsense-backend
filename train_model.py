@@ -40,7 +40,7 @@ import tensorflow as tf
 from sklearn.utils.class_weight import compute_class_weight
 
 # ── Paths: EDIT THESE to match your machine ─────────────────────────────────
-DATASET_DIR = r"C:\Users\User\Desktop\front-end\soft\sonicsense-backend\ESC-50-master"          # <-- change me
+DATASET_DIR = os.environ.get("ESC50_DIR", "./ESC-50")   # <-- or set ESC50_DIR env var
 AUDIO_DIR = os.path.join(DATASET_DIR, "audio")
 CSV_PATH = os.path.join(DATASET_DIR, "meta", "esc50.csv")
 OUT_DIR = "model"

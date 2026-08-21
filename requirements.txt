@@ -4,5 +4,9 @@ numpy
 scipy
 tensorflow
 librosa
+openai-whisper
+anthropic
+
+# only needed if you're re-running train_model.py, not for serving app.py
 pandas
 scikit-learn

@@ -1,43 +1,98 @@
 """
-speech.py — MOCK speech-to-text + LLM summarization layer.
+speech.py — REAL speech-to-text + LLM summarization layer.
 
-Standing in for Whisper (transcription) + an LLM (summarization) so the
-API contract is ready. When you're ready to wire up the real thing:
-  - Swap `transcribe()` for a real Whisper call (openai-whisper,
-    faster-whisper, or an API call).
-  - Swap `summarize()` for a real LLM call (Anthropic/OpenAI API).
+  transcribe() -> openai-whisper, running locally (no network calls
+                  after the model weights are cached on first run).
+  summarize()  -> Anthropic API (claude-sonnet-4-6), one short call.
 
-Only triggered when classifier.py returns label == "Speech".
+Triggered by vad.py detecting human speech (NOT by the CNN classifier —
+ESC-50 has no generic "speech" class, so that's a separate signal).
+
+Setup:
+  pip install openai-whisper anthropic
+  export ANTHROPIC_API_KEY=sk-ant-...
+
+First call to transcribe() downloads the Whisper "base" model (~140MB)
+and caches it in ~/.cache/whisper — needs internet once, then works
+offline. Swap WHISPER_MODEL_SIZE below for "tiny" if you want something
+lighter for an ESP32-adjacent dev loop, or "small"/"medium" for accuracy.
 """
 
-import random
+import os
+import numpy as np
+import whisper
+from anthropic import Anthropic
 
-MOCK_TRANSCRIPTS = [
-    "Hey, watch out, car coming through!",
-    "Can somebody help me over here?",
-    "Excuse me, is anyone home?",
-    "Watch your step, the floor's wet.",
-]
+WHISPER_MODEL_SIZE = os.environ.get("WHISPER_MODEL_SIZE", "base")
+LLM_MODEL = "claude-sonnet-4-6"
 
-MOCK_SUMMARIES = [
-    "Someone nearby is giving a safety warning.",
-    "A person is asking for assistance.",
-    "Someone is trying to get your attention.",
-    "A caution notice about the immediate surroundings.",
-]
+_whisper_model = None
+_anthropic_client = None
+
+
+def _get_whisper_model():
+    global _whisper_model
+    if _whisper_model is None:
+        _whisper_model = whisper.load_model(WHISPER_MODEL_SIZE)
+    return _whisper_model
+
+
+def _get_anthropic_client():
+    global _anthropic_client
+    if _anthropic_client is None:
+        api_key = os.environ.get("ANTHROPIC_API_KEY")
+        if not api_key:
+            raise RuntimeError(
+                "ANTHROPIC_API_KEY is not set. Get a key from "
+                "https://console.anthropic.com and `export ANTHROPIC_API_KEY=...` "
+                "before starting the server."
+            )
+        _anthropic_client = Anthropic(api_key=api_key)
+    return _anthropic_client
 
 
 def transcribe(signal, fs=16000):
-    """MOCK — replace with real Whisper inference."""
+    """
+    Real Whisper transcription.
+    `signal` is a float64/float32 mono array from app.py's read_wav_from_upload.
+    Whisper wants float32 at 16kHz in roughly [-1, 1].
+    """
+    audio = np.asarray(signal, dtype=np.float32)
+    if fs != 16000:
+        # whisper.load_audio resamples from files; for in-memory arrays we
+        # do a simple resample so we don't need to round-trip through disk.
+        import librosa
+        audio = librosa.resample(audio, orig_sr=fs, target_sr=16000)
+
+    model = _get_whisper_model()
+    result = model.transcribe(audio, fp16=False, language=None)
     return {
-        "transcript": random.choice(MOCK_TRANSCRIPTS),
-        "mock": True,
+        "transcript": result["text"].strip(),
+        "language": result.get("language"),
+        "mock": False,
     }
 
 
 def summarize(transcript):
-    """MOCK — replace with real LLM call."""
-    return {
-        "summary": random.choice(MOCK_SUMMARIES),
-        "mock": True,
-    }
+    """Real LLM summarization via the Anthropic API."""
+    if not transcript:
+        return {"summary": "", "mock": False}
+
+    client = _get_anthropic_client()
+    prompt = (
+        "You are the speech-understanding layer of SonicSense, a wearable "
+        "for visually impaired users. Summarize the following transcribed "
+        "speech in ONE short, plain sentence — only what the user needs to "
+        "know right now (who's talking, what they want, any warning). "
+        "No preamble, no quotes, just the sentence.\n\n"
+        f"Transcript: \"{transcript}\""
+    )
+    message = client.messages.create(
+        model=LLM_MODEL,
+        max_tokens=60,
+        messages=[{"role": "user", "content": prompt}],
+    )
+    summary = "".join(
+        block.text for block in message.content if block.type == "text"
+    ).strip()
+    return {"summary": summary, "mock": False}
